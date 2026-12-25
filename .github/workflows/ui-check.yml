@@ -19,6 +19,7 @@ env:
 
 jobs:
   check:
+    if: github.repository_owner == 'weiran'
     runs-on: xcode-27
     timeout-minutes: 60
     strategy:

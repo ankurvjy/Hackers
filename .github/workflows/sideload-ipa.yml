@@ -1,0 +1,72 @@
+name: Sideload IPA
+
+# Builds an UNSIGNED Hackers.ipa on a free GitHub-hosted macOS runner.
+# Download it from the run's "Artifacts" section, then install it on an iPhone
+# with Sideloadly or AltStore using a free Apple ID (they re-sign it for you).
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sideload-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    name: build unsigned ipa
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: List installed Xcodes
+        run: ls -d /Applications/Xcode*.app || true
+
+      - name: Select Xcode
+        run: scripts/ci/setup-xcode-simulator.sh --xcode-only
+
+      - name: Build (Release, device, no signing)
+        run: |
+          set -o pipefail
+          mkdir -p artifacts/logs
+          xcodebuild build \
+            -project Hackers.xcodeproj \
+            -scheme Hackers \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            2>&1 | tee artifacts/logs/build.log
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP" || { echo "No .app produced" >&2; exit 1; }
+          echo "Packaging $APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry Hackers.ipa Payload
+          ls -lh Hackers.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hackers-unsigned-ipa
+          path: Hackers.ipa
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: artifacts/logs
+          if-no-files-found: ignore

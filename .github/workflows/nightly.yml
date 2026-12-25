@@ -20,6 +20,7 @@ env:
 jobs:
   nightly-validation:
     name: nightly validation
+    if: github.repository_owner == 'weiran'
     runs-on: xcode-27
     timeout-minutes: 120
     steps:
