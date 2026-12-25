@@ -19,8 +19,14 @@ concurrency:
 
 jobs:
   ipa:
-    name: build unsigned ipa
-    runs-on: macos-26
+    name: build unsigned ipa (${{ matrix.runner }})
+    # Free macOS runners are often capacity-constrained; try several labels in
+    # parallel and use whichever one gets a machine and has Xcode 27.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel, macos-latest, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -28,8 +34,19 @@ jobs:
       - name: List installed Xcodes
         run: ls -d /Applications/Xcode*.app || true
 
-      - name: Select Xcode
-        run: scripts/ci/setup-xcode-simulator.sh --xcode-only
+      - name: Select newest Xcode 27+
+        run: |
+          XCODE=$(for x in /Applications/Xcode*.app; do
+              v=$(DEVELOPER_DIR="$x/Contents/Developer" xcodebuild -version 2>/dev/null | awk '/^Xcode/{print $2}')
+              [ -n "$v" ] && echo "$v|$x"
+            done | sort -t'|' -k1,1V | awk -F'|' '{split($1,a,"."); if (a[1]>=27) print $2}' | tail -1)
+          if [ -z "$XCODE" ]; then
+            echo "::error::No Xcode 27+ on ${{ matrix.runner }}"; exit 1
+          fi
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          sudo xcodebuild -runFirstLaunch || true
 
       - name: Build (Release, device, no signing)
         run: |
@@ -59,7 +76,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Hackers-unsigned-ipa
+          name: Hackers-unsigned-ipa-${{ matrix.runner }}
           path: Hackers.ipa
           retention-days: 14
 
@@ -67,6 +84,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
+          name: build-log-${{ matrix.runner }}
           path: artifacts/logs
           if-no-files-found: ignore
